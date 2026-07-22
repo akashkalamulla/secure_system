@@ -1,9 +1,11 @@
 from django.conf import settings
+from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django_otp.plugins.otp_email.models import EmailDevice
 
-from accounts.models import CustomUser, UploadedFile
+from accounts.models import AuditLog, CustomUser, UploadedFile
 
 
 class RoleAccessTests(TestCase):
@@ -30,6 +32,7 @@ class RoleAccessTests(TestCase):
 
 class LoginLockoutTests(TestCase):
     def setUp(self):
+        cache.clear()  # axes/ratelimit state lives in Redis, not the test DB
         self.user = CustomUser.objects.create_user(
             username="lockout_user",
             email="lockout@test.local",
@@ -98,3 +101,50 @@ class UploadFileTests(TestCase):
         self.client.post(reverse("upload_file"), {"file": f})
 
         self.assertEqual(UploadedFile.objects.count(), 0)
+
+
+class AuditTrailTests(TestCase):
+    def setUp(self):
+        cache.clear()  # axes/OTP state lives in Redis, not the test DB
+        self.employee = CustomUser.objects.create_user(
+            username="audit_employee",
+            email="audit_employee@test.local",
+            password="StrongPassw0rd!123",
+            role="employee",
+        )
+
+    @override_settings(RATELIMIT_ENABLE=False)
+    def test_login_failure_is_recorded(self):
+        self.client.post(
+            reverse("login"), {"username": "audit_employee", "password": "wrong"}
+        )
+
+        log = AuditLog.objects.get(action="login_failure")
+        self.assertEqual(log.user, self.employee)
+
+    @override_settings(RATELIMIT_ENABLE=False)
+    def test_login_and_2fa_flow_is_recorded(self):
+        self.client.post(
+            reverse("login"),
+            {"username": "audit_employee", "password": "StrongPassw0rd!123"},
+        )
+        self.assertTrue(
+            AuditLog.objects.filter(action="login_success", user=self.employee).exists()
+        )
+
+        device = EmailDevice.objects.get(user=self.employee, name="default")
+        self.client.post(reverse("two_factor"), {"otp": device.token})
+
+        self.assertTrue(
+            AuditLog.objects.filter(action="2fa_success", user=self.employee).exists()
+        )
+
+    def test_view_logs_denies_non_admin(self):
+        self.client.force_login(self.employee)
+        session = self.client.session
+        session["2fa_verified"] = True
+        session.save()
+
+        response = self.client.get(reverse("view_logs"))
+
+        self.assertEqual(response.status_code, 302)

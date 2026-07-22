@@ -1,20 +1,21 @@
 import csv
-import os
 
 from django.contrib.auth.forms import PasswordChangeForm
 from django.shortcuts import render, redirect, get_object_or_404
 from .forms import UserForm, FileUploadForm, TaskForm, NotificationForm
 from django.contrib.auth import get_user_model, update_session_auth_hash
-from accounts.models import CustomUser, UploadedFile, Task, Notification
+from accounts.models import CustomUser, UploadedFile, Task, Notification, AuditLog
 from django_ratelimit.decorators import ratelimit
 from axes.decorators import axes_dispatch
 from django.contrib.auth.decorators import login_required, user_passes_test
 from security.two_factor_auth import generate_otp, verify_otp
+from security.audit import record_audit_event
 from django.contrib.auth import login, authenticate, logout
 from .forms import RegisterForm, EditUserForm
 from django.contrib.auth.hashers import make_password
 from axes.utils import reset
 from django.contrib import messages
+from accounts.models import AuditLog
 
 
 # Get the custom user model
@@ -59,6 +60,7 @@ def login_view(request):
             # Don't log the user in yet -- credentials are only step one.
             request.session["pre_2fa_user_id"] = user.pk
             request.session["pre_2fa_backend"] = user.backend
+            record_audit_event(request, "login_success", user=user)
             generate_otp(user)
             return redirect("two_factor")
         else:
@@ -84,8 +86,10 @@ def two_factor_auth(request):
             request.session["2fa_verified"] = True
             request.session.pop("pre_2fa_user_id", None)
             request.session.pop("pre_2fa_backend", None)
+            record_audit_event(request, "2fa_success", user=user)
             return redirect("dashboard")
         else:
+            record_audit_event(request, "2fa_failure", user=user)
             return render(request, "two_factor.html", {"error": "Invalid OTP. Please try again."})
 
     return render(request, "two_factor.html")
@@ -171,14 +175,10 @@ def manage_users(request):
     return render(request, "manage_users.html", {"users": users})
 
 @login_required
+@require_2fa
+@user_passes_test(lambda u: u.role == 'admin')
 def view_logs(request):
-    logs_path = os.path.join("logs", "security.log")  # ✅ Ensure correct log file path
-
-    logs = []
-    if os.path.exists(logs_path):
-        with open(logs_path, "r") as file:
-            logs = file.readlines()[-50:]  # Get last 50 log entries for performance
-
+    logs = AuditLog.objects.select_related("user").order_by("-timestamp")[:50]
     return render(request, "view_logs.html", {"logs": logs})
 
 @login_required
@@ -186,9 +186,21 @@ def edit_user(request, user_id):
     user = get_object_or_404(CustomUser, id=user_id)
 
     if request.method == "POST":
+        old_role = user.role
         form = EditUserForm(request.POST, instance=user)
         if form.is_valid():
             form.save()
+            if form.cleaned_data["role"] != old_role:
+                record_audit_event(
+                    request,
+                    "role_change",
+                    user=request.user,
+                    metadata={
+                        "target_user": user.username,
+                        "old_role": old_role,
+                        "new_role": form.cleaned_data["role"],
+                    },
+                )
             return redirect("manage_users")  # ✅ Redirect back to user management
 
     else:
@@ -237,8 +249,14 @@ def upload_file(request):
     if request.method == 'POST':
         form = FileUploadForm(request.POST, request.FILES)
         if form.is_valid():
-            UploadedFile.objects.create(
+            uploaded = UploadedFile.objects.create(
                 user=request.user, file=form.cleaned_data['file']
+            )
+            record_audit_event(
+                request,
+                "file_upload",
+                user=request.user,
+                metadata={"filename": uploaded.file.name},
             )
             return redirect('employee_dashboard')
     else:

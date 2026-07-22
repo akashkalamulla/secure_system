@@ -80,3 +80,35 @@ class Notification(models.Model):
 
     def __str__(self):
         return f"Notification for {self.user.username} at {self.date}"
+
+# Audit Log Model
+class AuditLog(models.Model):
+    ACTION_CHOICES = [
+        ('login_success', 'Login success'),
+        ('login_failure', 'Login failure'),
+        ('lockout', 'Account lockout'),
+        ('2fa_success', '2FA success'),
+        ('2fa_failure', '2FA failure'),
+        ('role_change', 'Role change'),
+        ('file_upload', 'File upload'),
+    ]
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='audit_logs',
+    )
+    action = models.CharField(max_length=20, choices=ACTION_CHOICES, db_index=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.TextField(blank=True, default="")
+    timestamp = models.DateTimeField(auto_now_add=True, db_index=True)
+    metadata = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ['-timestamp']
+
+    def __str__(self):
+        who = self.user.username if self.user else self.metadata.get('username', 'anonymous')
+        return f"{self.timestamp:%Y-%m-%d %H:%M:%S} {self.action} ({who})"

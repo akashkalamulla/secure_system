@@ -8,6 +8,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.1/ref/settings/
 """
 import os
+import sys
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -190,6 +191,14 @@ REDIS_HOST = os.environ.get("REDIS_HOST", "localhost")
 REDIS_PORT = os.environ.get("REDIS_PORT", "6379")
 REDIS_DB = os.environ.get("REDIS_DB", "0")
 
+# `manage.py test` gets its own Redis logical DB. Axes/OTP/ratelimit
+# state now lives in Redis (Task 3), which Django's test runner doesn't
+# reset between runs the way it resets the test database -- without
+# this, a test that intentionally locks out 127.0.0.1 (axes) leaves
+# that lockout live in the *real* dev cache afterwards.
+if 'test' in sys.argv:
+    REDIS_DB = '15'
+
 CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
@@ -233,35 +242,37 @@ MEDIA_ROOT = BASE_DIR / "media"
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 # Logging
-# Ensures logs/security.log actually exists and receives security-related events.
-
-LOG_DIR = BASE_DIR / "logs"
-LOG_DIR.mkdir(exist_ok=True)
+# Container filesystems are ephemeral and there's more than one instance
+# in prod, so logs go to stdout instead of a file -- a platform like
+# CloudWatch ingests stdout directly. JSON in prod for machine parsing;
+# plain text in dev because nobody wants to read JSON in a terminal.
 
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
     'formatters': {
         'verbose': {
-            'format': '%(asctime)s - %(levelname)s - %(message)s',
+            'format': '%(asctime)s - %(levelname)s - %(name)s - %(message)s',
+        },
+        'json': {
+            '()': 'security.json_logging.JsonFormatter',
         },
     },
     'handlers': {
-        'security_file': {
-            'level': 'WARNING',
-            'class': 'logging.FileHandler',
-            'filename': LOG_DIR / 'security.log',
-            'formatter': 'verbose',
+        'console': {
+            'level': 'INFO',
+            'class': 'logging.StreamHandler',
+            'formatter': 'verbose' if DEBUG else 'json',
         },
     },
     'loggers': {
         'security': {
-            'handlers': ['security_file'],
-            'level': 'WARNING',
+            'handlers': ['console'],
+            'level': 'INFO',
             'propagate': False,
         },
         'django.security': {
-            'handlers': ['security_file'],
+            'handlers': ['console'],
             'level': 'WARNING',
             'propagate': False,
         },

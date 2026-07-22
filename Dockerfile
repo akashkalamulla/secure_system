@@ -18,7 +18,7 @@ WORKDIR /app
 COPY --from=builder /root/.local /home/appuser/.local
 COPY . .
 
-RUN mkdir -p /app/staticfiles /app/media /app/logs \
+RUN mkdir -p /app/staticfiles /app/media \
     && chmod +x /app/docker-entrypoint.sh \
     && chown -R appuser:appuser /app /home/appuser/.local
 

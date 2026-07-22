@@ -13,13 +13,34 @@
                     Latest Security Events
                 </div>
                 <div class="card-body">
-                    <ul class="list-group">
-                        {% for log in logs %}
-                        <li class="list-group-item">{{ log }}</li>
-                        {% empty %}
-                        <li class="list-group-item text-center">No logs available.</li>
-                        {% endfor %}
-                    </ul>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-striped mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Timestamp</th>
+                                    <th>Action</th>
+                                    <th>User</th>
+                                    <th>IP address</th>
+                                    <th>Metadata</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for log in logs %}
+                                <tr>
+                                    <td>{{ log.timestamp }}</td>
+                                    <td>{{ log.get_action_display }}</td>
+                                    <td>{{ log.user.username|default:"—" }}</td>
+                                    <td>{{ log.ip_address|default:"—" }}</td>
+                                    <td>{{ log.metadata }}</td>
+                                </tr>
+                                {% empty %}
+                                <tr>
+                                    <td colspan="5" class="text-center">No logs available.</td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
             <a href="{% url 'admin_dashboard' %}" class="btn btn-primary mt-3">Back to Dashboard</a>
