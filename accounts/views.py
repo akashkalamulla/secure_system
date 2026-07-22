@@ -9,7 +9,6 @@ from django.contrib.auth import get_user_model, update_session_auth_hash
 from accounts.models import CustomUser, UploadedFile, Task, Notification
 from django_ratelimit.decorators import ratelimit
 from axes.decorators import axes_dispatch
-from django.views.decorators.csrf import csrf_exempt
 from security.logs import log_failed_login
 from django.contrib.auth.decorators import login_required, user_passes_test
 from security.two_factor_auth import generate_otp, verify_otp
@@ -36,13 +35,15 @@ def role_required(role):
             return redirect("access_denied")
         return wrapper
     return decorator
-@csrf_exempt
 @axes_dispatch
 @ratelimit(key="ip", rate="5/m", method="POST", block=True)
 def login_view(request):
     if request.method == "POST":
-        username = request.POST["username"]
-        password = request.POST["password"]
+        username = request.POST.get("username")
+        password = request.POST.get("password")
+        if not username or not password:
+            messages.error(request, "Username and password are required.")
+            return render(request, "login.html")
         user = authenticate(request, username=username, password=password)
         if user:
             login(request, user)
