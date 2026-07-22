@@ -1,20 +1,17 @@
 import csv
 import os
-from urllib import request
 
 from django.contrib.auth.forms import PasswordChangeForm
-from django.shortcuts import render, redirect,get_object_or_404
-from .forms import LoginForm, UserForm, FileUploadForm, TaskForm, NotificationForm
+from django.shortcuts import render, redirect, get_object_or_404
+from .forms import UserForm, FileUploadForm, TaskForm, NotificationForm
 from django.contrib.auth import get_user_model, update_session_auth_hash
 from accounts.models import CustomUser, UploadedFile, Task, Notification
 from django_ratelimit.decorators import ratelimit
 from axes.decorators import axes_dispatch
-from security.logs import log_failed_login
 from django.contrib.auth.decorators import login_required, user_passes_test
 from security.two_factor_auth import generate_otp, verify_otp
 from django.contrib.auth import login, authenticate, logout
-from .forms import RegisterForm,EditUserForm
-from django.urls import reverse
+from .forms import RegisterForm, EditUserForm
 from django.contrib.auth.hashers import make_password
 from axes.utils import reset
 from django.contrib import messages

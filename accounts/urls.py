@@ -1,7 +1,7 @@
 from django.urls import path
 
 from . import views
-from .views import login_view, register_view, logout_view, dashboard, delete_user,add_user
+from .views import delete_user, add_user
 
 urlpatterns = [
     path("login/", views.login_view, name="login"),

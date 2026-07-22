@@ -3,7 +3,6 @@ import os
 from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import AuthenticationForm, PasswordChangeForm
-from django.contrib.auth.models import User
 
 from accounts.models import CustomUser, Task, Notification
 from django.contrib.auth.password_validation import validate_password
