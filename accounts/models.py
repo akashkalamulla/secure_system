@@ -21,8 +21,8 @@ class CustomUser(AbstractUser):
         """
         role_permissions = {
             "admin": ["add", "edit", "delete", "view"],
-            "editor": ["edit", "view"],
-            "viewer": ["view"],
+            "employee": ["view", "edit"],
+            "guest": ["view"],
         }
         return permission in role_permissions.get(self.role, [])
 

@@ -130,11 +130,6 @@ def admin_dashboard(request):
     })
 
 @login_required
-@role_required("editor")
-def editor_dashboard(request):
-    return render(request, "editor_dashboard.html")
-
-@login_required
 def employee_dashboard(request):
     user = request.user
     uploaded_files = UploadedFile.objects.filter(user=user)  # If you have this model for file uploads
@@ -146,12 +141,6 @@ def employee_dashboard(request):
         'tasks': tasks,
         'notifications': notifications
     })
-
-@login_required
-@role_required("viewer")
-def viewer_dashboard(request):
-    return render(request, "viewer_dashboard.html")
-
 
 @login_required
 def manage_users(request):
