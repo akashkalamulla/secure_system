@@ -35,6 +35,19 @@ def role_required(role):
             return redirect("access_denied")
         return wrapper
     return decorator
+
+def require_2fa(view_func):
+    """
+    Decorator to keep a logged-in user out of protected views until they've
+    passed the OTP step. Without this, typing the dashboard URL directly
+    would skip 2FA entirely.
+    """
+    def wrapper(request, *args, **kwargs):
+        if not request.session.get("2fa_verified"):
+            return redirect("two_factor")
+        return view_func(request, *args, **kwargs)
+    return wrapper
+
 @axes_dispatch
 @ratelimit(key="ip", rate="5/m", method="POST", block=True)
 def login_view(request):
@@ -46,33 +59,39 @@ def login_view(request):
             return render(request, "login.html")
         user = authenticate(request, username=username, password=password)
         if user:
-            login(request, user)
-            if user.role == 'admin':
-                return redirect('admin_dashboard')  # Admin-specific dashboard
-            elif user.role == 'employee':
-                return redirect('employee_dashboard')  # Employee-specific dashboard
-            else:
-                return redirect('guest_dashboard')  # Guest-specific dashboard
+            # Don't log the user in yet -- credentials are only step one.
+            request.session["pre_2fa_user_id"] = user.pk
+            request.session["pre_2fa_backend"] = user.backend
+            generate_otp(user)
+            return redirect("two_factor")
         else:
             messages.error(request, "Invalid credentials.")
             return render(request, "login.html")
     return render(request, "login.html")
 
-@login_required
 def two_factor_auth(request):
     """
-    View to handle Two-Factor Authentication (2FA).
+    Handles the OTP step of login. The user is not authenticated yet at
+    this point, so this view must not require login -- it's what
+    authentication is waiting on.
     """
+    user_id = request.session.get("pre_2fa_user_id")
+    if not user_id:
+        return redirect("login")
+    user = get_object_or_404(User, pk=user_id)
+
     if request.method == "POST":
         otp = request.POST.get("otp")
-        if verify_otp(request.user, otp):
+        if verify_otp(user, otp):
+            login(request, user, backend=request.session.get("pre_2fa_backend"))
             request.session["2fa_verified"] = True
+            request.session.pop("pre_2fa_user_id", None)
+            request.session.pop("pre_2fa_backend", None)
             return redirect("dashboard")
         else:
             return render(request, "two_factor.html", {"error": "Invalid OTP. Please try again."})
 
-    generate_otp(request.user)  # Ensure OTP is generated for the user
-    return render(request, "two_factor.html")  # Ensure return is inside function
+    return render(request, "two_factor.html")
 
 @login_required
 def logout_view(request):
@@ -80,6 +99,8 @@ def logout_view(request):
     Logout function that clears the 2FA session.
     """
     request.session.pop("2fa_verified", None)
+    request.session.pop("pre_2fa_user_id", None)
+    request.session.pop("pre_2fa_backend", None)
     logout(request)
     return redirect("login")
 
@@ -99,8 +120,10 @@ def register_view(request):
 
             if authenticated_user:
                 reset(request)  # ✅ Reset failed login attempts for this user
-                login(request, authenticated_user)
-                return redirect("admin_dashboard")
+                request.session["pre_2fa_user_id"] = authenticated_user.pk
+                request.session["pre_2fa_backend"] = authenticated_user.backend
+                generate_otp(authenticated_user)
+                return redirect("two_factor")
 
         return render(request, "register.html", {"form": form})
 
@@ -108,6 +131,7 @@ def register_view(request):
     return render(request, "register.html", {"form": form})
 
 @login_required
+@require_2fa
 def dashboard(request):
     if request.user.role == "admin":
         return render(request, "admin_dashboard.html")
@@ -120,6 +144,7 @@ def dashboard(request):
 def access_denied(request):
     return render(request, "access_denied.html", {"error": "You do not have permission to access this page."})
 @login_required
+@require_2fa
 @user_passes_test(lambda u: u.role == 'admin')
 def admin_dashboard(request):
     tasks = Task.objects.all()
@@ -130,6 +155,7 @@ def admin_dashboard(request):
     })
 
 @login_required
+@require_2fa
 def employee_dashboard(request):
     user = request.user
     uploaded_files = UploadedFile.objects.filter(user=user)  # If you have this model for file uploads

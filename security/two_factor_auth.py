@@ -1,20 +1,28 @@
-from django_otp.plugins.otp_email.models import EmailDevice
-from django.core.mail import send_mail
-import random
 import time
+
+from django.core.cache import cache
+from django.core.mail import send_mail
+from django_otp.plugins.otp_email.models import EmailDevice
 
 OTP_VALIDITY_PERIOD = 300  # 5 minutes
 OTP_ATTEMPT_LIMIT = 3
-otp_attempts = {}
+
+
+def _cache_key(user):
+    return f"otp:{user.pk}"
+
 
 def generate_otp(user):
     """
-    Generates a 6-digit OTP and sends it via email.
+    Generates a 6-digit OTP and sends it via email. Resets the attempt
+    counter for this user in the cache.
     """
-    otp = random.randint(100000, 999999)
     email_device, created = EmailDevice.objects.get_or_create(user=user, name="default")
-    email_device.token = str(otp)
-    email_device.save()
+    # generate_token sets both the token and its expiry (valid_until);
+    # setting .token alone leaves valid_until in the past, so verify_token
+    # would never succeed.
+    email_device.generate_token(valid_secs=OTP_VALIDITY_PERIOD)
+    otp = email_device.token
 
     send_mail(
         "Your 2FA Code",
@@ -24,33 +32,43 @@ def generate_otp(user):
         fail_silently=False,
     )
 
-    otp_attempts[user.username] = {"timestamp": time.time(), "attempts": 0}
+    cache.set(
+        _cache_key(user),
+        {"attempts": 0, "timestamp": time.time()},
+        timeout=OTP_VALIDITY_PERIOD,
+    )
     return otp
+
 
 def verify_otp(user, otp):
     """
-    Verifies the OTP entered by the user.
+    Verifies the OTP entered by the user, throttling attempts via the
+    cache so state survives across workers/restarts.
     """
-    current_time = time.time()
+    key = _cache_key(user)
+    state = cache.get(key)
 
-    if user.username not in otp_attempts:
-        return False
+    if state is None:
+        return False  # never generated, or already expired out of cache
 
-    elapsed_time = current_time - otp_attempts[user.username]["timestamp"]
-
-    if elapsed_time > OTP_VALIDITY_PERIOD:
+    elapsed = time.time() - state["timestamp"]
+    if elapsed > OTP_VALIDITY_PERIOD:
+        cache.delete(key)
         return False  # OTP expired
 
-    if otp_attempts[user.username]["attempts"] >= OTP_ATTEMPT_LIMIT:
-        return False  # Too many attempts
+    if state["attempts"] >= OTP_ATTEMPT_LIMIT:
+        return False  # too many attempts
 
     try:
         email_device = EmailDevice.objects.get(user=user, name="default")
-        if email_device.verify_token(otp):
-            otp_attempts.pop(user.username, None)  # Clear attempt record
-            return True
-        else:
-            otp_attempts[user.username]["attempts"] += 1
-            return False
     except EmailDevice.DoesNotExist:
         return False
+
+    if email_device.verify_token(otp):
+        cache.delete(key)
+        return True
+
+    state["attempts"] += 1
+    remaining = max(OTP_VALIDITY_PERIOD - elapsed, 1)
+    cache.set(key, state, timeout=remaining)
+    return False
