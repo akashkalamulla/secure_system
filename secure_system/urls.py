@@ -1,3 +1,5 @@
+from django.conf import settings
+from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import path, include
 
@@ -12,3 +14,6 @@ urlpatterns = [
     path("manage_users/", views.manage_users, name="manage_users"),
     path("view_logs/", views.view_logs, name="view_logs"),
 ]
+
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

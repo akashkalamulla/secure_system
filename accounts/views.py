@@ -214,11 +214,9 @@ def upload_file(request):
     if request.method == 'POST':
         form = FileUploadForm(request.POST, request.FILES)
         if form.is_valid():
-            uploaded_file = form.cleaned_data['file']
-            # Save the uploaded file (e.g., in 'uploads/' folder)
-            with open(f'uploads/{uploaded_file.name}', 'wb') as f:
-                for chunk in uploaded_file.chunks():
-                    f.write(chunk)
+            UploadedFile.objects.create(
+                user=request.user, file=form.cleaned_data['file']
+            )
             return redirect('employee_dashboard')
     else:
         form = FileUploadForm()
