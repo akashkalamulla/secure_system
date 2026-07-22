@@ -1,0 +1,12 @@
+asgiref==3.12.1
+colorama==0.4.6
+Django==5.2.16
+django-axes==8.3.1
+django-formtools==2.7
+django-otp==1.7.0
+django-phonenumber-field==8.4.0
+django-ratelimit==4.1.0
+django-two-factor-auth==1.18.1
+qrcode==8.2
+sqlparse==0.5.5
+tzdata==2026.3
