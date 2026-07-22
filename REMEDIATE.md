@@ -27,3 +27,19 @@ erase what's already in git history.
 3. If the old `SECRET_KEY` was ever used to sign real sessions or tokens in a
    deployed environment, treat all such sessions as invalidated once you
    rotate it.
+
+## `manage.py check --deploy` (Task 8)
+
+With local `DJANGO_DEBUG=True`, `check --deploy` reports 6 warnings
+(HSTS, SSL redirect, secure cookies, DEBUG itself) -- all expected in dev,
+since settings.py only turns those on when `DEBUG=False` (Task 1).
+
+Re-run with `DJANGO_DEBUG=False` and only one remains:
+
+- `security.W019`: `X_FRAME_OPTIONS` is `SAMEORIGIN`, not `DENY`. This is
+  intentional (Task 3) so the app can still frame itself; revisit if that's
+  no longer needed before a real deploy.
+
+Re-check this whole list once real production env vars are in place for
+Phase 2 -- it should be run again with the actual deployment `DEBUG=False`
+config, not just a local override.
