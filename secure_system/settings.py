@@ -179,6 +179,23 @@ USE_TZ = True
 AXES_FAILURE_LIMIT = 20  # Failed attempts allowed before lockout
 AXES_COOLOFF_TIME = 30  # Number of minutes before resetting failed attempts
 AXES_RESET_ON_SUCCESS = False  # Reset counter after successful login
+AXES_HANDLER = "axes.handlers.cache.AxesCacheHandler"  # Track attempts in the shared cache, not per-instance DB rows
+
+# Cache
+# Shared by django-axes (lockouts), django-ratelimit, and the OTP-attempt
+# state in security/two_factor_auth.py -- all three use the "default"
+# cache alias, so pointing it at Redis is enough to make that state
+# survive process restarts and be visible across Gunicorn workers.
+REDIS_HOST = os.environ.get("REDIS_HOST", "localhost")
+REDIS_PORT = os.environ.get("REDIS_PORT", "6379")
+REDIS_DB = os.environ.get("REDIS_DB", "0")
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": f"redis://{REDIS_HOST}:{REDIS_PORT}/{REDIS_DB}",
+    }
+}
 
 
 # Static files (CSS, JavaScript, Images)

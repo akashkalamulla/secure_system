@@ -32,9 +32,6 @@ PYEOF
 python manage.py migrate --noinput
 python manage.py collectstatic --noinput
 
-# Until Task 3 moves OTP/lockout state into Redis, more than one worker
-# means that state lives in a different process's in-memory cache than
-# the one that set it -- see PHASE2_PRODUCTION_STACK.md Task 3.
 exec gunicorn secure_system.wsgi:application \
     --bind 0.0.0.0:8000 \
-    --workers "${GUNICORN_WORKERS:-1}"
+    --workers "${GUNICORN_WORKERS:-3}"
