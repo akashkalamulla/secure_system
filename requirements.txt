@@ -7,8 +7,10 @@ django-otp==1.7.0
 django-phonenumber-field==8.4.0
 django-ratelimit==4.1.0
 django-two-factor-auth==1.18.1
+gunicorn==23.0.0
 psycopg[binary]==3.2.3
 python-dotenv==1.2.2
 qrcode==8.2
 sqlparse==0.5.5
 tzdata==2026.3
+whitenoise==6.8.2
