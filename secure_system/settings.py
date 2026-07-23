@@ -56,6 +56,8 @@ INSTALLED_APPS = [
     'two_factor',
     'django_otp',
     'django_otp.plugins.otp_email',
+    'rest_framework',
+    'rest_framework.authtoken',
 ]
 
 MIDDLEWARE = [
@@ -204,6 +206,31 @@ CACHES = {
         "BACKEND": "django.core.cache.backends.redis.RedisCache",
         "LOCATION": f"redis://{REDIS_HOST}:{REDIS_PORT}/{REDIS_DB}",
     }
+}
+
+# Django REST Framework
+# TokenAuthentication is the only auth for real clients. SessionAuthentication
+# (and the HTML browsable API it powers) is dev-only convenience -- it relies
+# on a logged-in browser session and CSRF, neither of which a real API client
+# has, and it has no business being reachable once DEBUG=False.
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": (
+        [
+            "rest_framework.authentication.TokenAuthentication",
+            "rest_framework.authentication.SessionAuthentication",
+        ]
+        if DEBUG
+        else ["rest_framework.authentication.TokenAuthentication"]
+    ),
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    "DEFAULT_RENDERER_CLASSES": (
+        [
+            "rest_framework.renderers.JSONRenderer",
+            "rest_framework.renderers.BrowsableAPIRenderer",
+        ]
+        if DEBUG
+        else ["rest_framework.renderers.JSONRenderer"]
+    ),
 }
 
 

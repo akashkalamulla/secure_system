@@ -13,6 +13,7 @@ urlpatterns = [
     path("admin_dashboard/", views.admin_dashboard, name="admin_dashboard"),
     path("manage_users/", views.manage_users, name="manage_users"),
     path("view_logs/", views.view_logs, name="view_logs"),
+    path("api/", include("accounts.api_urls")),
 ]
 
 if settings.DEBUG:

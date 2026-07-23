@@ -4,6 +4,8 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django_otp.plugins.otp_email.models import EmailDevice
+from rest_framework.authtoken.models import Token
+from rest_framework.test import APIClient
 
 from accounts.models import AuditLog, CustomUser, UploadedFile
 
@@ -148,3 +150,70 @@ class AuditTrailTests(TestCase):
         response = self.client.get(reverse("view_logs"))
 
         self.assertEqual(response.status_code, 302)
+
+
+class ApiAuthTests(TestCase):
+    def setUp(self):
+        cache.clear()  # axes state lives in Redis, not the test DB
+        self.client = APIClient()
+        self.admin = CustomUser.objects.create_user(
+            username="api_admin",
+            email="api_admin@test.local",
+            password="StrongPassw0rd!123",
+            role="admin",
+        )
+        self.guest = CustomUser.objects.create_user(
+            username="api_guest",
+            email="api_guest@test.local",
+            password="StrongPassw0rd!123",
+            role="guest",
+        )
+
+    def _authenticate(self, user):
+        token, _ = Token.objects.get_or_create(user=user)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+
+    def test_unauthenticated_request_is_rejected(self):
+        response = self.client.get(reverse("api-me"))
+
+        self.assertEqual(response.status_code, 401)
+
+    def test_guest_is_denied_admin_endpoint(self):
+        self._authenticate(self.guest)
+
+        response = self.client.get(reverse("api-users-list"))
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_admin_can_list_users(self):
+        self._authenticate(self.admin)
+
+        response = self.client.get(reverse("api-users-list"))
+
+        self.assertEqual(response.status_code, 200)
+        usernames = [row["username"] for row in response.json()]
+        self.assertIn("api_admin", usernames)
+        self.assertIn("api_guest", usernames)
+
+    def test_token_obtain_works(self):
+        response = self.client.post(
+            reverse("api-token"),
+            {"username": "api_admin", "password": "StrongPassw0rd!123"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("token", response.json())
+
+    def test_audit_log_endpoint_filters_by_action(self):
+        self._authenticate(self.admin)
+        AuditLog.objects.create(user=self.admin, action="login_success")
+        AuditLog.objects.create(user=self.admin, action="file_upload")
+
+        response = self.client.get(
+            reverse("api-audit-logs-list"), {"action": "login_success"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        results = response.json()
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]["action"], "login_success")
