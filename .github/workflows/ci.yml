@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: secure_system
+          POSTGRES_USER: secure_system
+          POSTGRES_PASSWORD: changeme
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U secure_system -d secure_system"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DJANGO_SECRET_KEY: ci-6wrirj4-n(rp+ci_2%os12l)xi+xndt*6e@e7xv(xw24ab2xcg
+      # DEBUG=True here so SECURE_SSL_REDIRECT stays off -- the test client
+      # talks plain HTTP, and with it on every request 301s before reaching
+      # the view. The "deployment checks" step below flips this to False
+      # since checking the production settings is the whole point there.
+      DJANGO_DEBUG: "True"
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+      DATABASE_ENGINE: django.db.backends.postgresql
+      DATABASE_NAME: secure_system
+      DATABASE_USER: secure_system
+      DATABASE_PASSWORD: changeme
+      DATABASE_HOST: localhost
+      DATABASE_PORT: 5432
+      REDIS_HOST: localhost
+      REDIS_PORT: 6379
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Check for missing migrations
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: Apply migrations
+        run: python manage.py migrate
+
+      - name: Run tests
+        run: python manage.py test
+
+      - name: Django deployment checks
+        run: python manage.py check --deploy
+        env:
+          DJANGO_DEBUG: "False"
+
+      - name: Build Docker image
+        run: docker build -t secure_system:ci .
